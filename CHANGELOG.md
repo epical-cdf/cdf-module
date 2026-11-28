@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Remove-CdfRoleAssignments`: CdfConfig-driven, scope-targeted removal of CDF-managed role assignments (Platform/Application/Domain/Service; KeyVault or ResourceGroup resources), the durable remedy when a role-assignment `guid()` seed changes between deploys and orphaned assignments collide on the (principal, role, scope) triple; `-IncludeOrphans` scopes the old deleted-principal sweep, `-RemoveAll` is a hard reset; `SupportsShouldProcess`/`ConfirmImpact=High`
 - Package deploy-from-cache: `Install-CdfPackage` materialises a classic-layout deploy view so `Deploy-CdfTemplate*` deploys from the cache; `settings` is the canonical config-package manifest key (`configs` accepted as a back-compat alias); the resolved registry source is logged (PR #79)
 - `Write-Verbose` notice when a `CDF_SERVICE_*` env-var override is in effect (PR #77)
+- `docs/template-scopes.md`: the four-scope model (Platform/Application/Domain/Service) for CDF templates (PR #82)
+- CI lint gate for correctness rules across the whole module (assignment in a condition, `>` as comparison, assignment to automatic variables), alongside the diff-aware gate
 - Template-bundled pre-/post-deploy hook scripts for all `Deploy-CdfTemplate*` scopes (Platform/Application/Domain/Service), as `hooks/{pre,post}-deploy.ps1` (#72)
 - CDF package registry and dependency management (PR #52)
 - Allow partial service configuration without requiring all parameters (PR #50)

@@ -151,7 +151,7 @@
             throw "Encountered error during deployment. Error Message is $msg."
         }
 
-        if ($result.ProvisioningState = 'Succeeded') {
+        if ($result.ProvisioningState -eq 'Succeeded') {
             Write-Host "Successfully deployed '$deploymentName' at resource group '$serviceBusRG'."
         }
         else {
