@@ -575,11 +575,14 @@ services in one domain deploying at once. Instead of failing, the `Deploy-Cdf*` 
 
 1. Before deploying, they read the deployment with the same name. While it is still running they wait,
    logging its state, correlation ID and the `BuildRepo`, `BuildRun` and `BuildBranch` that started it.
-2. If ARM still answers `DeploymentActive` (another run started in between), they wait again and retry, up to
-   four attempts.
+2. If ARM still answers `DeploymentActive` (another run started in between, or several waiting runs raced
+   when the holder finished), they wait at least one interval and retry. Only the time budget below limits the
+   retries, so losing a race does not end the wait early.
 
 They never cancel or delete the other deployment. Each CDF deployment is tagged with `BuildRepo`, `BuildRun`
-and `BuildBranch`, taken from the GitHub Actions or Azure Pipelines variables, or `local`.
+and `BuildBranch`, taken from the GitHub Actions or Azure Pipelines variables, or `local` for a local run.
+Deployments started by CDFModule 1.2.23 or earlier, or with waiting turned off, carry no such tags, so the
+log then shows only the state, last-update time and correlation ID.
 
 | Setting | Default | Meaning |
 |---|---|---|

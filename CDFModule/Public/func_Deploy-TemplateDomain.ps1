@@ -156,7 +156,7 @@ Function Deploy-TemplateDomain {
             WarningAction           = 'SilentlyContinue'
         }
 
-        While ($result -and -not($result.ProvisioningState -eq 'Succeeded' -or $result.ProvisioningState -eq 'Failed')) {
+        While ($result -and $result.ProvisioningState -notin @('Succeeded', 'Failed', 'Canceled')) {
             Write-Host 'Deployment still running...'
             Start-Sleep 30
             $result = Get-AzSubscriptionDeployment -DefaultProfile $azCtx -Name "$deploymentName"

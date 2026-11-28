@@ -14,12 +14,13 @@ Function Invoke-ArmDeployment {
     This helper:
     1. Before deploying, reads the deployment with that name and waits while its ProvisioningState is not
        terminal (Succeeded, Failed, Canceled), logging what it waits for.
-    2. If New-Az*Deployment still answers DeploymentActive (another deploy started in between), waits again
-       and retries, up to a small fixed number of attempts.
+    2. If New-Az*Deployment still answers DeploymentActive (another deploy started in between, or several
+       waiters raced when the holder finished), waits at least one interval and retries. Retries are bounded
+       only by the wait budget, so losing a race never ends the wait early.
     3. Tags the deployment with BuildRepo, BuildRun and BuildBranch, so a run that waits for it can log which
        run holds the name.
 
-    It never cancels or deletes the active deployment. Waiting is bounded by one budget across all attempts.
+    It never cancels or deletes the active deployment.
 
     Why wait instead of unique names or cancelling: see the change request "wait for an active ARM deployment
     instead of failing with DeploymentActive" (2026-11-28). Unique names allow concurrent writes to the same
@@ -27,14 +28,18 @@ Function Invoke-ArmDeployment {
     half-updated.
 
     Settings (environment, optional, explicit defaults; a value that is not a whole number throws):
-      CDF_DEPLOYMENT_WAIT_TIMEOUT   Seconds to wait in total, default 1800. 0 turns waiting off: the deployment
-                                    is started exactly as before (no pre-check, no retry, no deployment tags).
+      CDF_DEPLOYMENT_WAIT_TIMEOUT   Seconds to wait in total, default 1800. 0 turns waiting off: no pre-check,
+                                    no retry, no deployment tags.
       CDF_DEPLOYMENT_WAIT_INTERVAL  Polling interval in seconds, default 20, minimum 1.
 
     The waited time is the sum of the polling sleeps, not wall-clock time.
 
-    Errors: anything other than DeploymentActive is passed on as a non-terminating error, so the caller's
-    -ErrorAction decides as it did for the direct New-Az*Deployment call. A wait timeout always throws.
+    Errors: New-Az*Deployment runs with its errors collected (-ErrorVariable) rather than streamed. The helper
+    then re-emits every error it did not handle through $PSCmdlet.WriteError and returns the deployment
+    object, if any. So the caller's -ErrorAction, $? and $result behave as they did for the direct call,
+    including a Failed deployment object returned alongside its errors. Errors the helper handled (a
+    "not found" from the pre-check, a DeploymentActive that was retried) are removed from $Error, so callers
+    that print $Error on failure do not show them as causes. A wait timeout always throws.
 
     .PARAMETER Scope
     'ResourceGroup' (New-AzResourceGroupDeployment) or 'Subscription' (New-AzSubscriptionDeployment).
@@ -64,10 +69,6 @@ Function Invoke-ArmDeployment {
         [hashtable]$Deployment
     )
 
-    # DeploymentActive retries after the pre-check. Small and fixed: each retry already waits, and the
-    # wait budget (CDF_DEPLOYMENT_WAIT_TIMEOUT) is the real bound.
-    $maxAttempts = 4
-
     if (-not $Deployment.Name) { throw "Invoke-ArmDeployment: the Deployment parameters must contain 'Name'." }
     if ($Scope -eq 'ResourceGroup' -and -not $Deployment.ResourceGroupName) {
         throw "Invoke-ArmDeployment: the Deployment parameters must contain 'ResourceGroupName' for the ResourceGroup scope."
@@ -78,49 +79,67 @@ Function Invoke-ArmDeployment {
 
     $timeout = Get-DeploymentWaitSetting -Name 'CDF_DEPLOYMENT_WAIT_TIMEOUT' -Default 1800 -Minimum 0
     $interval = Get-DeploymentWaitSetting -Name 'CDF_DEPLOYMENT_WAIT_INTERVAL' -Default 20 -Minimum 1
+    $waitEnabled = $timeout -gt 0
 
     $params = $Deployment.Clone()
-
-    if ($timeout -eq 0) {
-        # Waiting off: exactly the pre-wait behaviour. The caller's -ErrorAction applies via the preference.
-        if ($Scope -eq 'ResourceGroup') { return New-AzResourceGroupDeployment @params }
-        return New-AzSubscriptionDeployment @params
+    if ($waitEnabled) {
+        $tags = @{
+            BuildRepo   = $env:GITHUB_REPOSITORY ?? $env:BUILD_REPOSITORY_NAME ?? 'local'
+            BuildRun    = $env:GITHUB_RUN_ID ?? $env:BUILD_BUILDNUMBER ?? 'local'
+            BuildBranch = $env:GITHUB_REF_NAME ?? $env:BUILD_SOURCEBRANCH ?? 'local'
+        }
+        if ($params.Tag) { foreach ($key in $params.Tag.Keys) { $tags[$key] = $params.Tag[$key] } }
+        $params.Tag = $tags
     }
-
-    $tags = @{
-        BuildRepo   = $env:GITHUB_REPOSITORY ?? $env:BUILD_REPOSITORY_NAME ?? 'local'
-        BuildRun    = $env:GITHUB_RUN_ID ?? $env:BUILD_BUILDNUMBER ?? 'local'
-        BuildBranch = $env:GITHUB_REF_NAME ?? $env:BUILD_SOURCEBRANCH ?? 'local'
-    }
-    if ($params.Tag) { foreach ($key in $params.Tag.Keys) { $tags[$key] = $params.Tag[$key] } }
-    $params.Tag = $tags
 
     $waited = 0
-    $attempt = 0
+    $retrying = $false
     while ($true) {
-        $attempt++
-        # After a DeploymentActive refusal, sleep at least once even if the read shows nothing active yet,
-        # so retries cannot spin without waiting.
-        $waited = Wait-ArmDeploymentInactive -Scope $Scope -Deployment $params -Timeout $timeout `
-            -Interval $interval -Waited $waited -WaitAtLeastOnce:($attempt -gt 1)
+        if ($waitEnabled) {
+            # After a DeploymentActive refusal, sleep at least once even if the read shows nothing active, so
+            # retries cannot spin; the timeout in Wait-ArmDeploymentInactive bounds the retries.
+            $waited = Wait-ArmDeploymentInactive -Scope $Scope -Deployment $params -Timeout $timeout `
+                -Interval $interval -Waited $waited -WaitAtLeastOnce:$retrying
+        }
+
+        $deployErrors = @()
+        $result = $null
         try {
-            if ($Scope -eq 'ResourceGroup') { return New-AzResourceGroupDeployment @params -ErrorAction Stop }
-            return New-AzSubscriptionDeployment @params -ErrorAction Stop
+            $result = if ($Scope -eq 'ResourceGroup') {
+                New-AzResourceGroupDeployment @params -ErrorAction SilentlyContinue -ErrorVariable deployErrors
+            }
+            else {
+                New-AzSubscriptionDeployment @params -ErrorAction SilentlyContinue -ErrorVariable deployErrors
+            }
         }
         catch {
-            $isActive = "$($_.Exception.Message) $($_.ErrorDetails.Message)" -match '\bDeploymentActive\b'
-            if ($isActive -and $attempt -lt $maxAttempts) {
-                Write-Host "CDF: deployment '$($params.Name)' was started by another run before this one could start (DeploymentActive); waiting and retrying (attempt $($attempt + 1) of $maxAttempts)."
-                continue
-            }
-            if ($isActive) {
-                Write-Host "CDF: deployment '$($params.Name)' still refused with DeploymentActive after $maxAttempts attempts."
-            }
-            # Non-terminating, so the caller's -ErrorAction decides (as with the direct New-Az*Deployment call).
-            $PSCmdlet.WriteError($_)
-            return
+            # A terminating error (e.g. parameter binding, or an Az cmdlet that throws) is collected the same way.
+            # -ErrorVariable then also holds the bare exception, which duplicates $_; keep only ErrorRecords.
+            $deployErrors = @($deployErrors | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) + $_
         }
+
+        $activeRefusal = @($deployErrors | Where-Object { Test-DeploymentActiveError $_ })
+        if ($waitEnabled -and $activeRefusal.Count -gt 0 -and $null -eq $result) {
+            foreach ($err in $deployErrors) { $Error.Remove($err) }
+            Write-Host "CDF: deployment '$($params.Name)' was refused with DeploymentActive (another run holds the name); waiting and retrying."
+            $retrying = $true
+            continue
+        }
+
+        # Re-emit through this function, so the caller's -ErrorAction applies and $? is False after an error.
+        foreach ($err in $deployErrors) { $PSCmdlet.WriteError($err) }
+        return $result
     }
+}
+
+Function Test-DeploymentActiveError {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    Param(
+        [Parameter(Mandatory = $true)]
+        [System.Management.Automation.ErrorRecord]$ErrorRecord
+    )
+    return "$($ErrorRecord.Exception.Message) $($ErrorRecord.ErrorDetails.Message)" -match '\bDeploymentActive\b'
 }
 
 # Waits while a deployment with the same name is active in the scope. Returns the total seconds waited.
@@ -152,14 +171,24 @@ Function Wait-ArmDeploymentInactive {
     $mustWait = $WaitAtLeastOnce.IsPresent
     while ($true) {
         $active = $null
+        $readErrors = @()
         try {
-            $active = if ($Scope -eq 'ResourceGroup') { Get-AzResourceGroupDeployment @get -ErrorAction Stop }
-            else { Get-AzSubscriptionDeployment @get -ErrorAction Stop }
+            $active = if ($Scope -eq 'ResourceGroup') {
+                Get-AzResourceGroupDeployment @get -ErrorAction SilentlyContinue -ErrorVariable readErrors
+            }
+            else {
+                Get-AzSubscriptionDeployment @get -ErrorAction SilentlyContinue -ErrorVariable readErrors
+            }
         }
         catch {
-            # Not found is the normal first-deploy case. Any other read failure: start the deployment and let
-            # it report its own error, rather than blocking on a state we cannot see.
-            Write-Verbose "CDF: no readable deployment '$name' in $scopeText ($($_.Exception.Message))."
+            $readErrors = @($readErrors | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) + $_
+        }
+        if ($readErrors.Count -gt 0) {
+            # Not found is the normal first-deploy case. Any other read failure: go on and let the deployment
+            # report its own error, rather than block on a state we cannot see. Either way the record is
+            # handled here, so keep it out of $Error.
+            foreach ($err in $readErrors) { $Error.Remove($err) }
+            Write-Verbose "CDF: no readable deployment '$name' in $scopeText ($($readErrors[0].Exception.Message))."
         }
 
         $state = $active.ProvisioningState
@@ -167,7 +196,8 @@ Function Wait-ArmDeploymentInactive {
         if (-not $busy -and -not $mustWait) { return $Waited }
 
         if ($Waited -ge $Timeout) {
-            throw "CDF: timed out after $Waited s waiting for active deployment '$name' in $scopeText (state '$state'). The active deployment was left running. Retry later, or raise CDF_DEPLOYMENT_WAIT_TIMEOUT (now $Timeout s)."
+            $what = $busy ? "active deployment '$name' in $scopeText (state '$state')" : "deployment '$name' in $scopeText to stop being refused with DeploymentActive"
+            throw "CDF: timed out after $Waited s waiting for $what. Any active deployment was left running. Retry later, or raise CDF_DEPLOYMENT_WAIT_TIMEOUT (now $Timeout s)."
         }
 
         if ($busy) {

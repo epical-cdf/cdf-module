@@ -61,8 +61,10 @@ Describe 'Invoke-ArmDeployment' {
             }
         }
 
-        It 'does not wait for a previous deployment in a terminal state' {
-            Mock Get-AzResourceGroupDeployment { New-ActiveDeployment -State 'Failed' }
+        It 'does not wait for a previous deployment in a terminal state (<State>)' -ForEach @(
+            @{ State = 'Succeeded' }, @{ State = 'Failed' }, @{ State = 'Canceled' }
+        ) {
+            Mock Get-AzResourceGroupDeployment { New-ActiveDeployment -State $State }
 
             Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment | Out-Null
 
@@ -122,36 +124,65 @@ Describe 'Invoke-ArmDeployment' {
     }
 
     Context 'DeploymentActive from New-AzResourceGroupDeployment' {
+        # Az writes DeploymentActive as a NON-terminating error, as the caller sees it under -ErrorAction Continue.
         It 'waits and retries when another run started between the check and the call' {
             Mock Get-AzResourceGroupDeployment {}
             $script:calls = 0
             Mock New-AzResourceGroupDeployment {
                 $script:calls++
-                if ($script:calls -eq 1) { throw "Code=DeploymentActive; Message=The deployment ... is still active." }
+                if ($script:calls -eq 1) { Write-Error 'Code=DeploymentActive; Message=The deployment ... is still active.'; return }
                 [pscustomobject]@{ ProvisioningState = 'Succeeded' }
             }
+            $Error.Clear()
 
-            $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment
+            $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction Continue
 
             $result.ProvisioningState | Should -Be 'Succeeded'
             Should -Invoke New-AzResourceGroupDeployment -Times 2 -Exactly
             # Slept at least once before the retry even though the read showed nothing active.
             Should -Invoke Start-Sleep -Times 1 -Exactly
+            # The handled refusal is not left in $Error for a later failure branch to print as a cause.
+            "$Error" | Should -Not -Match 'DeploymentActive'
         }
 
-        It 'gives up after four attempts and passes the error on' {
+        It 'retries a terminating DeploymentActive the same way' {
             Mock Get-AzResourceGroupDeployment {}
-            Mock New-AzResourceGroupDeployment { throw 'Code=DeploymentActive; Message=still active.' }
+            $script:calls = 0
+            Mock New-AzResourceGroupDeployment {
+                $script:calls++
+                if ($script:calls -eq 1) { throw 'Code=DeploymentActive; Message=still active.' }
+                [pscustomobject]@{ ProvisioningState = 'Succeeded' }
+            }
 
-            { Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction Stop } |
-                Should -Throw '*DeploymentActive*'
+            (Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment).ProvisioningState | Should -Be 'Succeeded'
+            Should -Invoke New-AzResourceGroupDeployment -Times 2 -Exactly
+        }
 
-            Should -Invoke New-AzResourceGroupDeployment -Times 4 -Exactly
+        It 'keeps retrying lost races until the wait budget is spent, not a fixed attempt count' {
+            $env:CDF_DEPLOYMENT_WAIT_TIMEOUT = '200'
+            Mock Get-AzResourceGroupDeployment {}
+            Mock New-AzResourceGroupDeployment { Write-Error 'Code=DeploymentActive; Message=still active.' }
+
+            { Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction Continue } |
+                Should -Throw "*timed out after 200 s waiting for deployment 'service-p-a-dom-svc-sdc'*DeploymentActive*"
+
+            # 200 s / 20 s: one attempt up front and one after each of the 10 sleeps.
+            Should -Invoke New-AzResourceGroupDeployment -Times 11 -Exactly
         }
     }
 
     Context 'other deployment errors' {
         It 'does not retry, and honours the caller -ErrorAction (Stop)' {
+            Mock Get-AzResourceGroupDeployment {}
+            Mock New-AzResourceGroupDeployment { Write-Error 'Code=InvalidTemplate; Message=bad template.' }
+
+            { Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction Stop } |
+                Should -Throw '*InvalidTemplate*'
+
+            Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly
+        }
+
+        It 'passes a terminating error on without retrying' {
             Mock Get-AzResourceGroupDeployment {}
             Mock New-AzResourceGroupDeployment { throw 'Code=InvalidTemplate; Message=bad template.' }
 
@@ -161,27 +192,56 @@ Describe 'Invoke-ArmDeployment' {
             Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly
         }
 
-        It 'honours the caller -ErrorAction (Continue): non-terminating, returns nothing' {
+        It 'returns the Failed deployment object alongside its error, with $? False (the default-ErrorAction callers rely on both)' {
             Mock Get-AzResourceGroupDeployment {}
-            Mock New-AzResourceGroupDeployment { throw 'Code=InvalidTemplate; Message=bad template.' }
+            Mock New-AzResourceGroupDeployment {
+                Write-Error 'Code=DeploymentFailed; Message=resource X failed.'
+                [pscustomobject]@{ ProvisioningState = 'Failed'; OutputsString = '' }
+            }
 
             $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction SilentlyContinue -ErrorVariable deployErr
+            $succeeded = $?
 
-            $result | Should -BeNullOrEmpty
-            "$deployErr" | Should -Match 'InvalidTemplate'
+            $succeeded | Should -BeFalse
+            $result.ProvisioningState | Should -Be 'Failed'
+            "$deployErr" | Should -Match 'DeploymentFailed'
+            Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly
+        }
+
+        It 'keeps a pre-check "not found" out of $Error' {
+            Mock Get-AzResourceGroupDeployment { Write-Error "Deployment 'x' could not be found." }
+            $Error.Clear()
+
+            Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment | Out-Null
+
+            "$Error" | Should -Not -Match 'could not be found'
             Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly
         }
     }
 
     Context 'waiting turned off (CDF_DEPLOYMENT_WAIT_TIMEOUT=0)' {
-        It 'deploys directly: no read, no tags, no retry (the 1.2.23 behaviour)' {
-            $env:CDF_DEPLOYMENT_WAIT_TIMEOUT = '0'
+        BeforeEach { $env:CDF_DEPLOYMENT_WAIT_TIMEOUT = '0' }
+
+        It 'deploys directly: no read, no tags' {
             Mock Get-AzResourceGroupDeployment {}
 
             Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment | Out-Null
 
             Should -Invoke Get-AzResourceGroupDeployment -Times 0 -Exactly
             Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly -ParameterFilter { $null -eq $Tag }
+        }
+
+        It 'does not retry DeploymentActive, and reports it with $? False' {
+            Mock New-AzResourceGroupDeployment { Write-Error 'Code=DeploymentActive; Message=still active.' }
+
+            $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment $script:rgDeployment -ErrorAction SilentlyContinue -ErrorVariable deployErr
+            $succeeded = $?
+
+            $succeeded | Should -BeFalse
+            $result | Should -BeNullOrEmpty
+            "$deployErr" | Should -Match 'DeploymentActive'
+            Should -Invoke New-AzResourceGroupDeployment -Times 1 -Exactly
+            Should -Invoke Start-Sleep -Times 0 -Exactly
         }
     }
 
