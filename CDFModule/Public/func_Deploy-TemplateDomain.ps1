@@ -147,14 +147,14 @@ Function Deploy-TemplateDomain {
         Invoke-TemplateHook -CdfConfig $CdfConfig -TemplatePath $templatePath -Hook 'pre-deploy' -Scope 'Domain'
 
         Write-Host "Starting deployment of '$deploymentName' at '$region' using subscription [$($AzCtx.Subscription.Name)]."
-        $result = New-AzSubscriptionDeployment `
-            -DefaultProfile $azCtx `
-            -Name $deploymentName `
-            -Location $region `
-            -TemplateFile $templateFile `
-            -TemplateParameterObject $templateParams `
-            -WarningAction:SilentlyContinue `
-            -ErrorAction:Continue
+        $result = Invoke-ArmDeployment -Scope Subscription -ErrorAction Continue -Deployment @{
+            DefaultProfile          = $azCtx
+            Name                    = $deploymentName
+            Location                = $region
+            TemplateFile            = $templateFile
+            TemplateParameterObject = $templateParams
+            WarningAction           = 'SilentlyContinue'
+        }
 
         While ($result -and -not($result.ProvisioningState -eq 'Succeeded' -or $result.ProvisioningState -eq 'Failed')) {
             Write-Host 'Deployment still running...'

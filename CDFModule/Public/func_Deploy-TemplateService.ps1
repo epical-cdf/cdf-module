@@ -168,14 +168,14 @@
     Invoke-TemplateHook -CdfConfig $CdfConfig -TemplatePath $templatePath -Hook 'pre-deploy' -Scope 'Service'
 
     Write-Host "Starting deployment of '$deploymentName' at '$Region' using subscription [$($AzCtx.Subscription.Name)]."
-    $result = New-AzResourceGroupDeployment `
-        -DefaultProfile $azCtx `
-        -Name $deploymentName `
-        -ResourceGroupName $CdfConfig.Domain.ResourceNames.domainResourceGroupName `
-        -TemplateFile $templateFile `
-        -TemplateParameterObject $templateParams `
-        -WarningAction:SilentlyContinue `
-        -ErrorAction:Continue
+    $result = Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Continue -Deployment @{
+        DefaultProfile          = $azCtx
+        Name                    = $deploymentName
+        ResourceGroupName       = $CdfConfig.Domain.ResourceNames.domainResourceGroupName
+        TemplateFile            = $templateFile
+        TemplateParameterObject = $templateParams
+        WarningAction           = 'SilentlyContinue'
+    }
 
     $result | ConvertTo-Json -Depth 10 | Write-Verbose
 

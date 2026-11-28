@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Deploy-Cdf*` commands wait for an active ARM deployment with the same name instead of failing with `DeploymentActive`: they check before deploying, retry if ARM still refuses, log which run holds the deployment, and never cancel it. Bounded by `CDF_DEPLOYMENT_WAIT_TIMEOUT` (seconds, default 1800, `0` = off) and `CDF_DEPLOYMENT_WAIT_INTERVAL` (default 20). Deployments are tagged `BuildRepo`/`BuildRun`/`BuildBranch` so a waiting run can name the holder. See docs/infrastructure-development.md, "Concurrent deployments"
 - `Remove-CdfRoleAssignments`: CdfConfig-driven, scope-targeted removal of CDF-managed role assignments (Platform/Application/Domain/Service; KeyVault or ResourceGroup resources), the durable remedy when a role-assignment `guid()` seed changes between deploys and orphaned assignments collide on the (principal, role, scope) triple; `-IncludeOrphans` scopes the old deleted-principal sweep, `-RemoveAll` is a hard reset; `SupportsShouldProcess`/`ConfirmImpact=High`
 - Package deploy-from-cache: `Install-CdfPackage` materialises a classic-layout deploy view so `Deploy-CdfTemplate*` deploys from the cache; `settings` is the canonical config-package manifest key (`configs` accepted as a back-compat alias); the resolved registry source is logged (PR #79)
 - `Write-Verbose` notice when a `CDF_SERVICE_*` env-var override is in effect (PR #77)

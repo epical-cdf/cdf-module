@@ -145,13 +145,14 @@
     $azCtx = Get-CdfAzureContext -SubscriptionId $cdfPlatform.Env.subscriptionId
 
     Write-Host "Starting deployment of '$deploymentName' at '$Region' using subscription [$($AzCtx.Subscription.Name)]."
-    $result = New-AzResourceGroupDeployment `
-        -DefaultProfile $azCtx `
-        -Name $deploymentName `
-        -ResourceGroupName $cdfPlatform.ResourceNames.apiConnResourceGroupName `
-        -TemplateFile $templateFile `
-        -TemplateParameterObject $templateParams `
-        -WarningAction:SilentlyContinue
+    $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment @{
+        DefaultProfile          = $azCtx
+        Name                    = $deploymentName
+        ResourceGroupName       = $cdfPlatform.ResourceNames.apiConnResourceGroupName
+        TemplateFile            = $templateFile
+        TemplateParameterObject = $templateParams
+        WarningAction           = 'SilentlyContinue'
+    }
 
     $result | ConvertTo-Json -Depth 10 | Write-Verbose
 
