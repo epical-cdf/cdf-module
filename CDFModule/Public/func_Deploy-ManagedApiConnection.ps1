@@ -158,7 +158,7 @@
     While ($result -and -not($result.ProvisioningState -eq 'Succeeded' -or $result.ProvisioningState -eq 'Failed')) {
         Write-Host 'Deployment still running...'
         Start-Sleep 30
-        $result = Get-AzSubscriptionDeployment -DefaultProfile $azCtx -Name "$deploymentName"
+        $result = Get-AzResourceGroupDeployment -DefaultProfile $azCtx -ResourceGroupName $cdfPlatform.ResourceNames.apiConnResourceGroupName -Name "$deploymentName"
         Write-Verbose $result
     }
 
@@ -174,17 +174,18 @@
             }
         }
         Write-Error 'Operation error messages are:'
-        $errors = Get-AzDeploymentOperation `
+        $errors = Get-AzResourceGroupDeploymentOperation `
             -DefaultProfile $azCtx `
+            -ResourceGroupName $cdfPlatform.ResourceNames.apiConnResourceGroupName `
             -DeploymentName $deploymentName `
         | Where-Object -FilterScript { $_.ProvisioningState -eq 'Failed' }
-        foreach ($error in $errors) {
-            Write-Error "Error [$( $error.StatusCode)] Message [$( $error.StatusMessage)]"
+        foreach ($failedOp in $errors) {
+            Write-Error "Error [$($failedOp.StatusCode)] Message [$($failedOp.StatusMessage)]"
         }
         throw "Deployment failed, see error output or deployment status on Azure Portal"
     }
 
-    if ($result.ProvisioningState = 'Succeeded') {
+    if ($result.ProvisioningState -eq 'Succeeded') {
         Write-Host "Successfully deployed '$deploymentName' at '$Region'."
         $ConnectionConfig = ($result.Outputs | ConvertTo-Json -Depth 10 | ConvertFrom-Json -AsHashtable)
         $ConnectionConfig | ConvertTo-Json -Depth 10 | Write-Verbose

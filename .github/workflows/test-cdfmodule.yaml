@@ -27,6 +27,11 @@ jobs:
         shell: pwsh
         run: ./tools/Invoke-Lint.ps1 -Changed
 
+      # Correctness rules the module is clean of, enforced on every file (not only changed lines).
+      - name: Analyze module for correctness rules
+        shell: pwsh
+        run: ./tools/Invoke-Lint.ps1 -IncludeRule PSPossibleIncorrectUsageOfAssignmentOperator, PSPossibleIncorrectUsageOfRedirectionOperator, PSAvoidAssignmentToAutomaticVariable
+
   test:
     name: Pester
     runs-on: ubuntu-latest
