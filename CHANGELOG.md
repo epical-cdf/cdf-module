@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Deploy-Cdf*` commands wait for an active ARM deployment with the same name instead of failing with `DeploymentActive`: they check before deploying, retry if ARM still refuses (bounded by the time budget, not an attempt count), log which run holds the deployment, and never cancel it. Errors other than `DeploymentActive` reach the caller as before, including `$?` and a `Failed` deployment object. Bounded by `CDF_DEPLOYMENT_WAIT_TIMEOUT` (seconds, default 1800, `0` = off) and `CDF_DEPLOYMENT_WAIT_INTERVAL` (default 20). Deployments are tagged `BuildRepo`/`BuildRun`/`BuildBranch` so a waiting run can name the holder. See docs/infrastructure-development.md, "Concurrent deployments"
 - `Remove-CdfRoleAssignments`: CdfConfig-driven, scope-targeted removal of CDF-managed role assignments (Platform/Application/Domain/Service; KeyVault or ResourceGroup resources), the durable remedy when a role-assignment `guid()` seed changes between deploys and orphaned assignments collide on the (principal, role, scope) triple; `-IncludeOrphans` scopes the old deleted-principal sweep, `-RemoveAll` is a hard reset; `SupportsShouldProcess`/`ConfirmImpact=High`
 - Package deploy-from-cache: `Install-CdfPackage` materialises a classic-layout deploy view so `Deploy-CdfTemplate*` deploys from the cache; `settings` is the canonical config-package manifest key (`configs` accepted as a back-compat alias); the resolved registry source is logged (PR #79)
 - `Write-Verbose` notice when a `CDF_SERVICE_*` env-var override is in effect (PR #77)
@@ -40,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Deployment results are now actually checked: `if ($result.ProvisioningState = 'Succeeded')` assigned instead of compared, so failed deployments took the success path in `Deploy-TemplateService`, `Deploy-StorageAccountConfig`, `Deploy-ServiceBusConfig` and `Deploy-ManagedApiConnection`
+- The post-deploy polling loops in `Deploy-Template*` and `Deploy-ManagedApiConnection` treat `Canceled` as final; a cancelled deployment made them poll forever
 - `Deploy-TemplateService` and `Deploy-ManagedApiConnection` poll and list failed operations at resource-group scope (`Get-AzResourceGroupDeployment`, `Get-AzResourceGroupDeploymentOperation`); they queried subscription scope for a resource-group deployment
 - Registry endpoint routing: a literal `-Registry` endpoint is now typed by host (`Get-CdfRegistryConfigFromEndpoint`) — `ghcr.io` / `*.pkg.github.com` → `oci`, `*.azurecr.io` (and anything else, for back-compat) → `acr`. Previously any dotted endpoint was assumed ACR, so `Install-CdfPackage`/`Publish-Cdf*` against `ghcr.io/...` tried an Azure token (`Get-AzAccessToken`) and failed. Applies to `Publish-CdfTemplate`, `Publish-CdfConfig`, `Install-CdfPackage`
 - Service name precedence restored to explicit `-ServiceName` > `$env:CDF_SERVICE_NAME` > cdf-config `ServiceDefaults` — a `BoundParameters` check was discarding the env override (PR #77, completes #76)
