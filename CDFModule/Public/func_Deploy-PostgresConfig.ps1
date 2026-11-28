@@ -44,6 +44,8 @@
 
     Begin {}
     Process {
+        # Set once the build-agent firewall rule has been requested; the finally block removes it.
+        $firewallRule = $null
         try {
             $OutputDetails = [ordered]@{}
             if ($CdfConfig.Domain.Features.usePostgres) {
@@ -70,15 +72,22 @@
                     $ServiceName = $CdfConfig.Service.Config.serviceName
                 }
                 if (!$CdfConfig.Platform.Features.enablePostgresPE) {
+                    Assert-PostgresFirewallCommand
                     $BuildAgentIP = Get-IP
 
                     $FullRuleName = "BuildAgentIP-$Scope-$DomainKey-Deployment"
                     $RuleName = $FullRuleName.Substring(0, [Math]::Min(80, $FullRuleName.Length))
 
-                    $null = New-AzPostgreSqlFlexibleServerFirewallRule `
-                        -ResourceGroupName $CdfConfig.Platform.ResourceNames.platformResourceGroupName `
-                        -ServerName $CdfConfig.Platform.Config.platformPostgres.name `
-                        -Name $RuleName `
+                    # Explicit subscription: the session's current one is not reliably the platform's.
+                    # Get-CdfConfig switches it to the config store's subscription, and the Deploy-CdfTemplateDomain
+                    # and Deploy-CdfService callers only select the platform subscription after this step.
+                    $firewallRule = @{
+                        SubscriptionId    = $CdfConfig.Platform.Env.subscriptionId
+                        ResourceGroupName = $CdfConfig.Platform.ResourceNames.platformResourceGroupName
+                        ServerName        = $CdfConfig.Platform.Config.platformPostgres.name
+                        Name              = $RuleName
+                    }
+                    $null = New-AzPostgreSqlFlexibleServerFirewallRule @firewallRule `
                         -StartIpAddress $BuildAgentIP `
                         -EndIpAddress $BuildAgentIP `
                         -ErrorAction:Continue
@@ -165,20 +174,20 @@
                         Invoke-PostgresQuery -Query "CREATE SCHEMA $SchemaName;" | Out-Null
                     }
                 }
-                if (!$CdfConfig.Platform.Features.enablePostgresPE) {
-                    $null = Remove-AzPostgreSqlFlexibleServerFirewallRule `
-                        -ResourceGroupName $CdfConfig.Platform.ResourceNames.platformResourceGroupName `
-                        -ServerName $CdfConfig.Platform.Config.platformPostgres.name `
-                        -Name $RuleName `
-                        -ErrorAction:Continue
-                }
-
             }
             return $OutputDetails
         }
         catch {
             Write-Host $_;
             throw $_;
+        }
+        finally {
+            # Remove the rule even when a psql or Key Vault step threw, so the build agent's IP is not left
+            # allowed on the server. Attempted whenever creation was attempted: a create that reported an error
+            # may still have taken effect, and a "not found" here is less harmful than an open rule.
+            if ($firewallRule) {
+                $null = Remove-AzPostgreSqlFlexibleServerFirewallRule @firewallRule -ErrorAction:Continue
+            }
         }
     }
     End {
@@ -198,4 +207,20 @@ Function Invoke-PostgresQuery {
         throw $result
     }
     return $result
+}
+
+# Fails fast, before any firewall rule or database change, when no module provides the firewall cmdlets.
+# Az.PostgreSql 1.4.x marks its flexible-server cmdlets for retirement, and the same cmdlets ship in
+# Az.PostgreSqlFlexibleServer, which the Az rollup does not yet install (#74). CDF calls only parameters that
+# both modules support, so either works; no manifest dependency is declared on a 0.x module.
+Function Assert-PostgresFirewallCommand {
+    [CmdletBinding()]
+    Param()
+    $missing = @('New-AzPostgreSqlFlexibleServerFirewallRule', 'Remove-AzPostgreSqlFlexibleServerFirewallRule') |
+        Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) }
+    if ($missing) {
+        throw ("CDF: $($missing -join ', ') not found. Opening the PostgreSQL firewall for the build agent needs " +
+            "the module Az.PostgreSqlFlexibleServer (Install-Module Az.PostgreSqlFlexibleServer; it requires " +
+            "Az.Accounts 5.5.3 or later) or the older Az.PostgreSql.")
+    }
 }
