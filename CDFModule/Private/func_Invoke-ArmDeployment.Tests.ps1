@@ -7,9 +7,9 @@ BeforeAll {
     # Stubs that shadow the Az.Resources cmdlets (functions resolve before cmdlets): hermetic whether or not
     # Az is installed, and free of New-Az*Deployment's template-driven dynamic parameters.
     function New-AzResourceGroupDeployment { [CmdletBinding()] param($Name, $ResourceGroupName, $DefaultProfile, $Tag, $TemplateFile, $TemplateParameterObject) }
-    function New-AzSubscriptionDeployment { [CmdletBinding()] param($Name, $Location, $DefaultProfile, $Tag, $TemplateFile, $TemplateParameterObject) }
+    function New-AzDeployment { [CmdletBinding()] param($Name, $Location, $DefaultProfile, $Tag, $TemplateFile, $TemplateParameterObject) }
     function Get-AzResourceGroupDeployment { [CmdletBinding()] param($Name, $ResourceGroupName, $DefaultProfile) }
-    function Get-AzSubscriptionDeployment { [CmdletBinding()] param($Name, $DefaultProfile) }
+    function Get-AzDeployment { [CmdletBinding()] param($Name, $DefaultProfile) }
 
     function New-ActiveDeployment {
         param([string]$State)
@@ -247,14 +247,14 @@ Describe 'Invoke-ArmDeployment' {
 
     Context 'subscription scope' {
         It 'reads and deploys with the subscription cmdlets' {
-            Mock New-AzSubscriptionDeployment { [pscustomobject]@{ ProvisioningState = 'Succeeded' } }
+            Mock New-AzDeployment { [pscustomobject]@{ ProvisioningState = 'Succeeded' } }
             $script:states = [System.Collections.Generic.Queue[string]]::new([string[]]@('Running', 'Succeeded'))
-            Mock Get-AzSubscriptionDeployment { New-ActiveDeployment -State $script:states.Dequeue() }
+            Mock Get-AzDeployment { New-ActiveDeployment -State $script:states.Dequeue() }
 
             Invoke-ArmDeployment -Scope Subscription -Deployment @{ Name = 'platform-p-sdc'; Location = 'swedencentral' } | Out-Null
 
-            Should -Invoke Get-AzSubscriptionDeployment -Times 2 -Exactly -ParameterFilter { $Name -eq 'platform-p-sdc' }
-            Should -Invoke New-AzSubscriptionDeployment -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' }
+            Should -Invoke Get-AzDeployment -Times 2 -Exactly -ParameterFilter { $Name -eq 'platform-p-sdc' }
+            Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' }
             Should -Invoke New-AzResourceGroupDeployment -Times 0 -Exactly
             Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'in subscription scope' }
         }

@@ -42,7 +42,7 @@ Function Invoke-ArmDeployment {
     that print $Error on failure do not show them as causes. A wait timeout always throws.
 
     .PARAMETER Scope
-    'ResourceGroup' (New-AzResourceGroupDeployment) or 'Subscription' (New-AzSubscriptionDeployment).
+    'ResourceGroup' (New-AzResourceGroupDeployment) or 'Subscription' (New-AzDeployment; New-AzSubscriptionDeployment is its alias).
 
     .PARAMETER Deployment
     The parameters for New-Az*Deployment, splatted as given. Must contain Name, and ResourceGroupName for
@@ -109,7 +109,7 @@ Function Invoke-ArmDeployment {
                 New-AzResourceGroupDeployment @params -ErrorAction SilentlyContinue -ErrorVariable deployErrors
             }
             else {
-                New-AzSubscriptionDeployment @params -ErrorAction SilentlyContinue -ErrorVariable deployErrors
+                New-AzDeployment @params -ErrorAction SilentlyContinue -ErrorVariable deployErrors
             }
         }
         catch {
@@ -177,7 +177,7 @@ Function Wait-ArmDeploymentInactive {
                 Get-AzResourceGroupDeployment @get -ErrorAction SilentlyContinue -ErrorVariable readErrors
             }
             else {
-                Get-AzSubscriptionDeployment @get -ErrorAction SilentlyContinue -ErrorVariable readErrors
+                Get-AzDeployment @get -ErrorAction SilentlyContinue -ErrorVariable readErrors
             }
         }
         catch {
