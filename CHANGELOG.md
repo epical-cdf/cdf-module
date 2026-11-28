@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Deploy-CdfPostgresConfig` works with `Az.PostgreSqlFlexibleServer`, the module that takes over the flexible-server cmdlets from the retiring `Az.PostgreSql`; either module is accepted, and a missing one fails fast with an install hint before any change (#74)
 - Test suite migrated from the deprecated Pester v4 `Assert-MockCalled` to `Should -Invoke`; CI now runs on Pester 6 (the unbounded 5.x install began pulling Pester 6.0.0, which removed `Assert-MockCalled`)
 - `Select-AzSubscription` replaced with the supported `Set-AzContext`, for Az PowerShell 16.0 (PR #75)
 - Module loader and release packaging now exclude `*.Tests.ps1`, so co-located tests are neither imported at runtime nor published to the gallery (PR #67)
@@ -39,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Registry endpoint routing: a literal `-Registry` endpoint is now typed by host (`Get-CdfRegistryConfigFromEndpoint`) — `ghcr.io` / `*.pkg.github.com` → `oci`, `*.azurecr.io` (and anything else, for back-compat) → `acr`. Previously any dotted endpoint was assumed ACR, so `Install-CdfPackage`/`Publish-Cdf*` against `ghcr.io/...` tried an Azure token (`Get-AzAccessToken`) and failed. Applies to `Publish-CdfTemplate`, `Publish-CdfConfig`, `Install-CdfPackage`
 - Service name precedence restored to explicit `-ServiceName` > `$env:CDF_SERVICE_NAME` > cdf-config `ServiceDefaults` — a `BoundParameters` check was discarding the env override (PR #77, completes #76)
+- `Deploy-CdfPostgresConfig` opens and closes the PostgreSQL firewall in the platform subscription; it used the session's current subscription, which `Get-CdfConfig` had switched to the config store's, so the rule was not created and `psql` failed unless the IP was already allowed
+- `Deploy-CdfPostgresConfig` removes the build-agent firewall rule even when a `psql` or Key Vault step fails; it was left behind, keeping that IP allowed on the server
 - `Get-AzAccessToken` SecureString token handled for Az 14.0+/16.0: bearer-header and registry-login sites convert via a version-tolerant helper (was emitting `System.Security.SecureString`) (PR #75, #74)
 - Module installs without `-AcceptLicense`: `RequireLicenseAcceptance` disabled (the Apache-2.0 license added in #22 is informational, not an acceptance gate)
 - Application config tokens now read from the Application layer instead of Platform (PR #48); `Application.Config.ApplicationId` is emitted correctly instead of an empty `PlatformId` (PR #71, completes #47)
