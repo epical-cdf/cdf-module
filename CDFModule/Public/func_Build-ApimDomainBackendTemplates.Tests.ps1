@@ -147,7 +147,7 @@ Describe 'Build-ApimDomainBackendTemplates' {
             {
                 New-BackendTestConfig | Build-ApimDomainBackendTemplates -DomainName 'testdom' -DomainPath $paths.DomainPath `
                     -SharedPath $paths.SharedPath -BuildPath $paths.BuildPath -ErrorAction SilentlyContinue
-            } | Should -Throw "*otherdom-proxy*testdom-*"
+            } | Should -Throw "Domain backends must have titles starting with domain name.*otherdom-proxy*testdom-*"
         }
     }
 }

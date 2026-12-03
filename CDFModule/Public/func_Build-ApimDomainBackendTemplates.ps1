@@ -82,9 +82,9 @@
 
         Write-Host "Build backend: $($Backend.title)"
         # Throw, not Write-Error + return: a non-terminating error let a direct caller go on to deploy, with the
-        # remaining backends silently skipped.
+        # remaining backends silently skipped. The message keeps its original wording, which callers match on.
         if (-not ($Backend.title.StartsWith("$DomainName-"))) {
-            throw "CDF: domain backend '$($Backend.title)' in '$DomainBackend' must have a title starting with the domain name ('$DomainName-<backend name>')."
+            throw "Domain backends must have titles starting with domain name. <domain name>-<backend name>. Got '$($Backend.title)' in '$DomainBackend', expected '$DomainName-<backend name>'."
         }
 
         # This is the "simple" type which is extended by other types below.

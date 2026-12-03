@@ -19,6 +19,6 @@ Describe 'Build-ApimDomainProductTemplates' {
         {
             $config | Build-ApimDomainProductTemplates -DomainName 'testdom' -DomainPath (Join-Path $TestDrive 'domain') `
                 -SharedPath (Join-Path $TestDrive 'shared') -BuildPath (Join-Path $TestDrive 'build') -ErrorAction SilentlyContinue
-        } | Should -Throw "*otherdom-product*testdom-*"
+        } | Should -Throw "Domain products must have name starting with domain name.*otherdom-product*testdom-*"
     }
 }

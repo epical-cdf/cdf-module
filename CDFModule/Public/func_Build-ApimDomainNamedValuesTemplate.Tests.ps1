@@ -34,6 +34,6 @@ Describe 'Build-ApimDomainNamedValuesTemplate' {
         {
             $config | Build-ApimDomainNamedValuesTemplate -DomainName 'testdom' -DomainPath (Join-Path $root 'domain') `
                 -SharedPath (Join-Path $root 'shared') -BuildPath (Join-Path $root 'build') -ErrorAction SilentlyContinue
-        } | Should -Throw "*$BadFile*otherdom-bad-value*testdom-*"
+        } | Should -Throw "Domain $BadFile must have keyvault secret name*starting with domain name.*otherdom-bad-value*$BadFile.json*testdom-*"
     }
 }

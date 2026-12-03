@@ -73,9 +73,9 @@ Function Build-ApimDomainProductTemplates {
 
         Write-Host "Build product: $($Product.name)"
         # Throw, not Write-Error + return: a non-terminating error let a direct caller go on to deploy, with the
-        # remaining products silently skipped.
+        # remaining products silently skipped. The message keeps its original wording, which callers match on.
         if (-not ($Product.name.StartsWith("$DomainName-"))) {
-            throw "CDF: domain product '$($Product.name)' in '$DomainProduct' must have a name starting with the domain name ('$DomainName-<product name>')."
+            throw "Domain products must have name starting with domain name. <domain name>-<product name>. Got '$($Product.name)' in '$DomainProduct', expected '$DomainName-<product name>'."
         }
 
         $productParamJson = @"
