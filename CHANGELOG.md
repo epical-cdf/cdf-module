@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Service name precedence restored to explicit `-ServiceName` > `$env:CDF_SERVICE_NAME` > cdf-config `ServiceDefaults` — a `BoundParameters` check was discarding the env override (PR #77, completes #76)
 - `Get-AzAccessToken` SecureString token handled for Az 14.0+/16.0: bearer-header and registry-login sites convert via a version-tolerant helper (was emitting `System.Security.SecureString`) (PR #75, #74)
 - Module installs without `-AcceptLicense`: `RequireLicenseAcceptance` disabled (the Apache-2.0 license added in #22 is informational, not an acceptance gate)
+- APIM backends of type `proxy` can be deployed: `Build-CdfApimDomainBackendTemplates` wrote the placeholder `#{{apim-keyvault-id}}` as the Key Vault id of the proxy URL, user name and password references, which nothing replaced, so ARM rejected the deployment. It now writes the application Key Vault's resource id, built from the config without an Azure call, and fails naming any missing config value
+- `Build-CdfApimDomainBackendTemplates`, `Build-CdfApimDomainProductTemplates` and `Build-CdfApimDomainNamedValuesTemplate` throw on a name that does not start with the domain name; they wrote a non-terminating error and returned `1`, skipping the remaining entries while a direct caller went on to deploy
 - Application config tokens now read from the Application layer instead of Platform (PR #48); `Application.Config.ApplicationId` is emitted correctly instead of an empty `PlatformId` (PR #71, completes #47)
 - Resolve Postgres connection secrets from Key Vault at deploy time (PR #62)
 - Grant schema permissions on Postgres domain database creation (PR #61)
