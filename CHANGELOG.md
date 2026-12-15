@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `CDF_BUILD_COMMIT`, `CDF_BUILD_BRANCH` and `CDF_BUILD_REPOSITORY` describe the solution's source: outside CI, `Get-CdfServiceConfigSettings` reads git in `-InputPath` (the service folder) instead of the infrastructure templates, so a local deploy no longer reports the template repository. A git lookup that gives nothing (not a repository, detached HEAD) falls back to `local` instead of failing the deployment. Resource `Build*` tags are unchanged; they describe the infrastructure release
 - Deployment results are now actually checked: `if ($result.ProvisioningState = 'Succeeded')` assigned instead of compared, so failed deployments took the success path in `Deploy-TemplateService`, `Deploy-StorageAccountConfig`, `Deploy-ServiceBusConfig` and `Deploy-ManagedApiConnection`
 - The post-deploy polling loops in `Deploy-Template*` and `Deploy-ManagedApiConnection` treat `Canceled` as final; a cancelled deployment made them poll forever
 - `Deploy-TemplateService` and `Deploy-ManagedApiConnection` poll and list failed operations at resource-group scope (`Get-AzResourceGroupDeployment`, `Get-AzResourceGroupDeploymentOperation`); they queried subscription scope for a resource-group deployment
