@@ -102,6 +102,8 @@ Consume deployed infrastructure to build and deploy services (Function Apps, Log
 | **Bicep CLI** | Latest | Template compilation (bundled with Azure CLI) |
 | **oras CLI** | 1.0+ | OCI artifact push/pull for package registry |
 | **CDFModule** | 1.1.0+ | `Install-Module -Name CDFModule` from PSGallery |
+| **Az.PostgreSqlFlexibleServer** | 0.1.1+ | Only for domains with `usePostgres` on a platform without a PostgreSQL private endpoint: opens the server firewall for the deploying machine. Not yet part of the Az rollup, so install it separately; it needs Az.Accounts 5.5.3+. The older `Az.PostgreSql` also works until it is retired. |
+| **psql** | Any supported | Only for domains with `usePostgres`: creates the domain database, user and service schemas |
 
 ## Quick start
 
