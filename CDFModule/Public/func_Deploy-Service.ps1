@@ -300,15 +300,14 @@
                     $Params = $Template.replace('.bicep', '.params.json')
                     Write-Host "Deploying product template: $Template"
                     $ProductName = $Template.Replace('.bicep', '')
-                    New-AzResourceGroupDeployment `
-                        -DefaultProfile $azCtx `
-                        -Name "domain-$DomainName-product-$ProductName" `
-                        -ResourceGroupName $SvcCdfConfig.Application.ResourceNames.appResourceGroupName `
-                        -TemplateFile "$OutputPath/domain-products/$Template" `
-                        -TemplateParameterFile "$OutputPath/domain-products/$Params" `
-                        -ErrorAction:Stop `
-                        -WarningAction:SilentlyContinue `
-                    | Out-Null
+                    Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Stop -Deployment @{
+                        DefaultProfile        = $azCtx
+                        Name                  = "domain-$DomainName-product-$ProductName"
+                        ResourceGroupName     = $SvcCdfConfig.Application.ResourceNames.appResourceGroupName
+                        TemplateFile          = "$OutputPath/domain-products/$Template"
+                        TemplateParameterFile = "$OutputPath/domain-products/$Params"
+                        WarningAction         = 'SilentlyContinue'
+                    } | Out-Null
                 }
             }
 
@@ -319,29 +318,27 @@
                     $Params = $Template.replace('.bicep', '.params.json')
                     Write-Host "Deploying backend template: $Template"
                     $BackendName = $Template.Replace('.bicep', '')
-                    New-AzResourceGroupDeployment `
-                        -DefaultProfile $azCtx `
-                        -Name "domain-$DomainName-backend-$BackendName" `
-                        -ResourceGroupName $SvcCdfConfig.Application.ResourceNames.appResourceGroupName `
-                        -TemplateFile "$OutputPath/domain-backends/$Template" `
-                        -TemplateParameterFile "$OutputPath/domain-backends/$Params" `
-                        -ErrorAction:Stop `
-                        -WarningAction:SilentlyContinue `
-                    | Out-Null
+                    Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Stop -Deployment @{
+                        DefaultProfile        = $azCtx
+                        Name                  = "domain-$DomainName-backend-$BackendName"
+                        ResourceGroupName     = $SvcCdfConfig.Application.ResourceNames.appResourceGroupName
+                        TemplateFile          = "$OutputPath/domain-backends/$Template"
+                        TemplateParameterFile = "$OutputPath/domain-backends/$Params"
+                        WarningAction         = 'SilentlyContinue'
+                    } | Out-Null
                 }
             }
 
             # Deploy APIM Domain Named Values
             if (Test-Path "$OutputPath/domain-namedvalues") {
-                New-AzResourceGroupDeployment `
-                    -DefaultProfile $azCtx `
-                    -Name "domain-$DomainName-namedvalues" `
-                    -ResourceGroupName $SvcCdfConfig.Application.ResourceNames.appResourceGroupName `
-                    -TemplateFile "$OutputPath/domain-namedvalues/namedvalues.domain.bicep" `
-                    -TemplateParameterFile "$OutputPath/domain-namedvalues/namedvalues.domain.params.json" `
-                    -ErrorAction:Stop `
-                    -WarningAction:SilentlyContinue `
-                | Out-Null
+                Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Stop -Deployment @{
+                    DefaultProfile        = $azCtx
+                    Name                  = "domain-$DomainName-namedvalues"
+                    ResourceGroupName     = $SvcCdfConfig.Application.ResourceNames.appResourceGroupName
+                    TemplateFile          = "$OutputPath/domain-namedvalues/namedvalues.domain.bicep"
+                    TemplateParameterFile = "$OutputPath/domain-namedvalues/namedvalues.domain.params.json"
+                    WarningAction         = 'SilentlyContinue'
+                } | Out-Null
             }
         }
 
@@ -374,14 +371,13 @@
 
         # Deploy API
         Write-Host "Deploying api template: $OutputPath/domain-api/$ServiceName.bicep"
-        New-AzResourceGroupDeployment `
-            -DefaultProfile $azCtx `
-            -Name "api-$DomainName-$ServiceName" `
-            -ResourceGroupName $SvcCdfConfig.Application.ResourceNames.appResourceGroupName `
-            -TemplateFile "$OutputPath/domain-api/$ServiceName.bicep" `
-            -TemplateParameterFile "$OutputPath/domain-api/$ServiceName.subst.params.json" `
-            -ErrorAction:Stop `
-        | Out-Null
+        Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Stop -Deployment @{
+            DefaultProfile        = $azCtx
+            Name                  = "api-$DomainName-$ServiceName"
+            ResourceGroupName     = $SvcCdfConfig.Application.ResourceNames.appResourceGroupName
+            TemplateFile          = "$OutputPath/domain-api/$ServiceName.bicep"
+            TemplateParameterFile = "$OutputPath/domain-api/$ServiceName.subst.params.json"
+        } | Out-Null
 
         # Indicate is deployed...
         $SvcCdfConfig.Domain.IsDeployed = $true

@@ -168,18 +168,18 @@
     Invoke-TemplateHook -CdfConfig $CdfConfig -TemplatePath $templatePath -Hook 'pre-deploy' -Scope 'Service'
 
     Write-Host "Starting deployment of '$deploymentName' at '$Region' using subscription [$($AzCtx.Subscription.Name)]."
-    $result = New-AzResourceGroupDeployment `
-        -DefaultProfile $azCtx `
-        -Name $deploymentName `
-        -ResourceGroupName $CdfConfig.Domain.ResourceNames.domainResourceGroupName `
-        -TemplateFile $templateFile `
-        -TemplateParameterObject $templateParams `
-        -WarningAction:SilentlyContinue `
-        -ErrorAction:Continue
+    $result = Invoke-ArmDeployment -Scope ResourceGroup -ErrorAction Continue -Deployment @{
+        DefaultProfile          = $azCtx
+        Name                    = $deploymentName
+        ResourceGroupName       = $CdfConfig.Domain.ResourceNames.domainResourceGroupName
+        TemplateFile            = $templateFile
+        TemplateParameterObject = $templateParams
+        WarningAction           = 'SilentlyContinue'
+    }
 
     $result | ConvertTo-Json -Depth 10 | Write-Verbose
 
-    While ($result -and -not($result.ProvisioningState -eq 'Succeeded' -or $result.ProvisioningState -eq 'Failed')) {
+    While ($result -and $result.ProvisioningState -notin @('Succeeded', 'Failed', 'Canceled')) {
         Write-Host 'Deployment still running...'
         Start-Sleep 30
         $result = Get-AzResourceGroupDeployment -DefaultProfile $azCtx -ResourceGroupName $CdfConfig.Domain.ResourceNames.domainResourceGroupName -Name "$deploymentName"

@@ -561,6 +561,41 @@ Deploy-CdfTemplatePlatform -CdfConfig $config `
     -SourceDir ../cdf-config/src
 ```
 
+### Concurrent deployments
+
+Every CDF deployment has a fixed name per scope, for example
+`service-<platformEnvKey>-<applicationEnvKey>-<domain>-<service>-<region>`. The fixed name is deliberate: the
+deployment history keeps one entry per scope, and each saved service configuration matches one deployment.
+The domain-level APIM deployments (`domain-<domain>-namedvalues`, `domain-<domain>-product-…`,
+`domain-<domain>-backend-…`) are shared by every API service in the domain.
+
+Azure Resource Manager (ARM) refuses a deployment whose name matches one that is still running in the same
+scope (`DeploymentActive`). This happens with overlapping CI runs, a local deploy during a CI deploy, or two API
+services in one domain deploying at once. Instead of failing, the `Deploy-Cdf*` commands wait:
+
+1. Before deploying, they read the deployment with the same name. While it is still running they wait,
+   logging its state, correlation ID and the `BuildRepo`, `BuildRun` and `BuildBranch` that started it.
+2. If ARM still answers `DeploymentActive` (another run started in between, or several waiting runs raced
+   when the holder finished), they wait at least one interval and retry. Only the time budget below limits the
+   retries, so losing a race does not end the wait early.
+
+They never cancel or delete the other deployment. Each CDF deployment is tagged with `BuildRepo`, `BuildRun`
+and `BuildBranch`, taken from the GitHub Actions or Azure Pipelines variables, or `local` for a local run.
+Deployments started by CDFModule 1.2.23 or earlier, or with waiting turned off, carry no such tags, so the
+log then shows only the state, last-update time and correlation ID.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CDF_DEPLOYMENT_WAIT_TIMEOUT` | `1800` | Seconds to wait in total. `0` turns waiting off (no check, no retry, no deployment tags). |
+| `CDF_DEPLOYMENT_WAIT_INTERVAL` | `20` | Polling interval in seconds, at least 1. |
+
+A value that is not a whole number fails the deployment, so a typo cannot quietly fall back to the default.
+When the wait times out, the command throws an error that names the deployment it waited for and leaves that
+deployment running.
+
+A CI `concurrency` group keyed on the deployment name is still a useful first layer, but it only covers runs of
+one repository, and GitHub keeps only one pending run per group. Waiting in CDFModule covers every caller.
+
 ---
 
 ## CI/CD for infrastructure

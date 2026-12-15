@@ -145,17 +145,18 @@
     $azCtx = Get-CdfAzureContext -SubscriptionId $cdfPlatform.Env.subscriptionId
 
     Write-Host "Starting deployment of '$deploymentName' at '$Region' using subscription [$($AzCtx.Subscription.Name)]."
-    $result = New-AzResourceGroupDeployment `
-        -DefaultProfile $azCtx `
-        -Name $deploymentName `
-        -ResourceGroupName $cdfPlatform.ResourceNames.apiConnResourceGroupName `
-        -TemplateFile $templateFile `
-        -TemplateParameterObject $templateParams `
-        -WarningAction:SilentlyContinue
+    $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment @{
+        DefaultProfile          = $azCtx
+        Name                    = $deploymentName
+        ResourceGroupName       = $cdfPlatform.ResourceNames.apiConnResourceGroupName
+        TemplateFile            = $templateFile
+        TemplateParameterObject = $templateParams
+        WarningAction           = 'SilentlyContinue'
+    }
 
     $result | ConvertTo-Json -Depth 10 | Write-Verbose
 
-    While ($result -and -not($result.ProvisioningState -eq 'Succeeded' -or $result.ProvisioningState -eq 'Failed')) {
+    While ($result -and $result.ProvisioningState -notin @('Succeeded', 'Failed', 'Canceled')) {
         Write-Host 'Deployment still running...'
         Start-Sleep 30
         $result = Get-AzResourceGroupDeployment -DefaultProfile $azCtx -ResourceGroupName $cdfPlatform.ResourceNames.apiConnResourceGroupName -Name "$deploymentName"

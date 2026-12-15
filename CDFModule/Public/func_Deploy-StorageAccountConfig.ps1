@@ -124,13 +124,14 @@
 
         Write-Host "Starting deployment of '$deploymentName' using subscription [$($azCtx.Subscription.Name)]."
 
-        $result = New-AzResourceGroupDeployment `
-            -DefaultProfile $azCtx `
-            -Name $deploymentName `
-            -ResourceGroupName $storageAccountRG `
-            -TemplateFile "$TemplateDir/main.bicep" `
-            -TemplateParameterObject $templateParams `
-            -WarningAction:SilentlyContinue
+        $result = Invoke-ArmDeployment -Scope ResourceGroup -Deployment @{
+            DefaultProfile          = $azCtx
+            Name                    = $deploymentName
+            ResourceGroupName       = $storageAccountRG
+            TemplateFile            = "$TemplateDir/main.bicep"
+            TemplateParameterObject = $templateParams
+            WarningAction           = 'SilentlyContinue'
+        }
 
         if ( -not $? ) {
             $msg = $Error[0].Exception.Message
