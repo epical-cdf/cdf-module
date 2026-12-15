@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `Remove-OrphanRoleAssignments` — removed (hardcoded tenant-specific values, not reusable); use the scope-targeted `Remove-CdfRoleAssignments -IncludeOrphans` instead.
+- `Invoke-ApimUnitTest` — removed (a port of a pre-module test script that never ran as a module cmdlet: it resolved fixtures relative to the module, dot-sourced a script that does not exist, and called the build cmdlets with parameters they do not have). To test APIM builds, call the `Build-CdfApim*` cmdlets from Pester with a stub configuration
 
 ### Fixed
 
