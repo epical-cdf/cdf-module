@@ -1,4 +1,4 @@
-Function Get-ServiceConfigSettings {
+﻿Function Get-ServiceConfigSettings {
     <#
         .SYNOPSIS
         Get service configuration settings
@@ -35,8 +35,8 @@ Function Get-ServiceConfigSettings {
         Path to the service implementation where CDF config file resides. Defaults to current working directory.
 
         .PARAMETER TemplateDir
-        Path to templates
-        Optional, defaults to "./build"
+        Kept for compatibility; no longer used. The CDF_BUILD_* settings describe the solution build and are read
+        from -InputPath, not from the templates.
 
         .INPUTS
         CDF Config can be piped to into the command
@@ -119,14 +119,17 @@ Function Get-ServiceConfigSettings {
     $UpdateSettings["CDF_SERVICE_TEMPLATE"] = $CdfConfig.Service.Config.serviceTemplate
     $UpdateSettings["CDF_DOMAIN_NAME"] = $CdfConfig.Domain.Config.domainName
 
-    # Build information
+    # Build information: the solution's build identity, which the workload reads at runtime. Outside CI it comes
+    # from git in the service source (-InputPath), as in Deploy-ServiceLogicAppStd. It used git in -TemplateDir,
+    # i.e. the infrastructure repository; the resource tags written by Deploy-TemplateService describe that release.
+    # A git lookup that gives nothing (not a repository, detached HEAD) falls back to 'local' instead of throwing.
     $UpdateSettings["CDF_BUILD_TIME"] = (Get-Date -Format 'o' -AsUTC).ToString()
-    $UpdateSettings["CDF_BUILD_COMMIT"] = ($env:GITHUB_SHA ?? $env:BUILD_SOURCEVERSION ?? $(git -C $TemplateDir rev-parse --short HEAD)).ToString()
-    $UpdateSettings["CDF_BUILD_RUN"] = ($env:GITHUB_RUN_ID ?? $env:BUILD_BUILDNUMBER ?? "local").ToString()
-    $UpdateSettings["CDF_BUILD_BRANCH"] = ($env:GITHUB_REF_NAME ?? $env:BUILD_SOURCEBRANCH ?? $(git -C $TemplateDir branch --show-current)).ToString()
-    $UpdateSettings["CDF_BUILD_REPOSITORY"] = ($env:GITHUB_REPOSITORY ?? $env:BUILD_REPOSITORY_NAME ?? $(Split-Path -Leaf (git -C $TemplateDir remote get-url origin))).ToString()
-    $UpdateSettings["CDF_BUILD_PIPELINE"] = ($env:GITHUB_WORKFLOW_REF ?? $env:BUILD_DEFINITIONNAME ?? "local").ToString()
-    $UpdateSettings["CDF_BUILD_BRANCH"] = ($env:GITHUB_REF_NAME ?? $env:BUILD_SOURCEBRANCH ?? $(git -C $TemplateDir branch --show-current)).ToString()
+    $UpdateSettings["CDF_BUILD_COMMIT"] = $env:GITHUB_SHA ?? $env:BUILD_SOURCEVERSION ?? (Get-GitBuildValue -Path $InputPath -Arguments 'rev-parse', '--short', 'HEAD') ?? 'local'
+    $UpdateSettings["CDF_BUILD_RUN"] = $env:GITHUB_RUN_ID ?? $env:BUILD_BUILDNUMBER ?? 'local'
+    $UpdateSettings["CDF_BUILD_BRANCH"] = $env:GITHUB_REF_NAME ?? $env:BUILD_SOURCEBRANCH ?? (Get-GitBuildValue -Path $InputPath -Arguments 'branch', '--show-current') ?? 'local'
+    $originUrl = Get-GitBuildValue -Path $InputPath -Arguments 'remote', 'get-url', 'origin'
+    $UpdateSettings["CDF_BUILD_REPOSITORY"] = $env:GITHUB_REPOSITORY ?? $env:BUILD_REPOSITORY_NAME ?? ($originUrl ? (Split-Path -Leaf $originUrl) : $null) ?? 'local'
+    $UpdateSettings["CDF_BUILD_PIPELINE"] = $env:GITHUB_WORKFLOW_REF ?? $env:BUILD_DEFINITIONNAME ?? 'local'
 
     $cdfConfigFile = Join-Path -Path $InputPath  -ChildPath $ConfigFileName
     $serviceConfig = Get-Content -Raw $cdfConfigFile | Update-ConfigToken -NoWarning -Tokens ($CdfConfig | Get-TokenValues) | ConvertFrom-Json -AsHashtable
@@ -259,4 +262,28 @@ Function Get-ServiceConfigSettings {
     }
 
     Write-Output -InputObject $UpdateSettings
+}
+
+# Runs a read-only git command in Path and returns its first output line, or $null when git is missing, Path is
+# not in a repository, or the output is empty (e.g. 'branch --show-current' on a detached HEAD). Never throws, so
+# build information cannot fail a deployment.
+Function Get-GitBuildValue {
+    [CmdletBinding()]
+    [OutputType([string])]
+    Param(
+        [Parameter(Mandatory = $true)]
+        [string] $Path,
+        [Parameter(Mandatory = $true)]
+        [string[]] $Arguments
+    )
+    try {
+        $output = & git -C $Path @Arguments 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+        $line = @($output)[0]
+        if ([string]::IsNullOrWhiteSpace($line)) { return $null }
+        return ([string]$line).Trim()
+    }
+    catch {
+        return $null
+    }
 }
