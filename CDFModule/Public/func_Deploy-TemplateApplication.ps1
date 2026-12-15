@@ -164,8 +164,8 @@
                 -DefaultProfile $azCtx `
                 -DeploymentName $deploymentName `
             | Where-Object -FilterScript { $_.ProvisioningState -eq 'Failed' }
-            foreach ($error in $errors) {
-                Write-Error "Error [$( $error.StatusCode)] Message [$( $error.StatusMessage)]"
+            foreach ($failedOp in $errors) {
+                Write-Error "Error [$($failedOp.StatusCode)] Message [$($failedOp.StatusMessage)]"
             }
             throw "Deployment failed, see error output or deployment status on Azure Portal"
         }
