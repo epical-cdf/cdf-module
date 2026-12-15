@@ -97,11 +97,12 @@ Function Build-ApimDomainNamedValuesTemplate {
     if (!$null -eq $ConstantsFile) {
         $Constants = Get-Content -Path $ConstantsFile | ConvertFrom-Json -AsHashtable
 
+        # The name checks below throw, not Write-Error + return: a non-terminating error let a direct caller go on
+        # to deploy without the remaining named values. The messages keep their original wording, which callers match on.
         foreach ($NamedValue in $Constants) {
             Write-Host "Build named value constant with keyvault name: $($NamedValue.kvSecretName)"
             if (!$NamedValue.kvSecretName.StartsWith("$DomainName-", 'CurrentCultureIgnoreCase')) {
-                Write-Error 'Domain constants must have keyvault secret names starting with domain name. <domain name>-<name>'
-                return 1
+                throw "Domain constants must have keyvault secret names starting with domain name. <domain name>-<name>. Got '$($NamedValue.kvSecretName)' for '$($NamedValue.name)' in constants.json, expected '$DomainName-<name>'."
             }
             $paramNamedValues.Add(@{
                     'name'       = $NamedValue.name
@@ -117,8 +118,7 @@ Function Build-ApimDomainNamedValuesTemplate {
         foreach ($NamedValue in $Variables) {
             Write-Host "Build named value variable with keyvault name: $($NamedValue.kvSecretName)"
             if (!$NamedValue.kvSecretName.StartsWith("$DomainName-", 'CurrentCultureIgnoreCase')) {
-                Write-Error 'Domain env-variables must have keyvault secret names starting with domain name. <domain name>-<name>'
-                return 1
+                throw "Domain env-variables must have keyvault secret names starting with domain name. <domain name>-<name>. Got '$($NamedValue.kvSecretName)' for '$($NamedValue.name)' in env-variables.json, expected '$DomainName-<name>'."
             }
             $paramNamedValues.Add(@{
                     'name'       = $NamedValue.name
@@ -134,8 +134,7 @@ Function Build-ApimDomainNamedValuesTemplate {
         foreach ($NamedValue in $Secrets) {
             Write-Host "Build named value secret with keyvault name: $($NamedValue.kvSecretName)"
             if (!$NamedValue.kvSecretName.StartsWith("$DomainName-", 'CurrentCultureIgnoreCase')) {
-                Write-Error 'Domain env-secrets must have keyvault secret name starting with domain name. <domain name>-<name>'
-                return 1
+                throw "Domain env-secrets must have keyvault secret name starting with domain name. <domain name>-<name>. Got '$($NamedValue.kvSecretName)' for '$($NamedValue.name)' in env-secrets.json, expected '$DomainName-<name>'."
             }
             $paramNamedValues.Add(@{
                     'name'       = $NamedValue.name

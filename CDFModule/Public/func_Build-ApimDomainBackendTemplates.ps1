@@ -7,6 +7,16 @@
     .DESCRIPTION
     This cmdlet builds ARM templates for domain backend specifications found in the <DomainPath>/domain-backends.
 
+    Backends of type 'proxy' and 'certificate' pass their secrets as Key Vault references to the application Key
+    Vault (Application.ResourceNames.keyVaultName). For ARM to resolve them at deployment:
+    - the vault must allow template deployment (enabledForTemplateDeployment: true);
+    - the deploying identity needs Microsoft.KeyVault/vaults/deploy/action on the vault;
+    - the secrets must exist before the deployment. For a 'proxy' backend they are
+      APIM-Backend-<title>-ProxyUrl, APIM-Backend-<title>-ProxyUserName and APIM-Backend-<title>-ProxyPassword;
+      for a 'certificate' backend it is the secret named by certPwdSecretName.
+
+    A backend whose title does not start with '<DomainName>-' stops the build with an error.
+
     .PARAMETER CdfConfig
     Instance config
 
@@ -29,11 +39,11 @@
     None. Writes compiled policies.
 
     .EXAMPLE
-    PS> Build-ApimDomainBackendTemplates `
+    PS> $config | Build-ApimDomainBackendTemplates `
         -DomainName "testdom1" `
         -DomainPath "." `
         -SharedPath "shared" `
-        -BuildFolder "tmp"
+        -BuildPath "tmp/build"
 
 
     .LINK
@@ -71,9 +81,10 @@
         $Backend = Get-Content -Path $BackendConfigFile | ConvertFrom-Json -AsHashtable
 
         Write-Host "Build backend: $($Backend.title)"
+        # Throw, not Write-Error + return: a non-terminating error let a direct caller go on to deploy, with the
+        # remaining backends silently skipped. The message keeps its original wording, which callers match on.
         if (-not ($Backend.title.StartsWith("$DomainName-"))) {
-            Write-Error 'Domain backends must have titles starting with domain name. <domain name>-<backend name>'
-            return 1
+            throw "Domain backends must have titles starting with domain name. <domain name>-<backend name>. Got '$($Backend.title)' in '$DomainBackend', expected '$DomainName-<backend name>'."
         }
 
         # This is the "simple" type which is extended by other types below.
@@ -112,17 +123,20 @@
         $BicepParams.parameters.Add('applicationResourceNames', @{ 'value' = $CdfConfig.Application.ResourceNames })
 
         if ('proxy' -eq $Backend.type) {
-            $BicepParams.parameters.Add('proxyUrl', @{ })
-            $BicepParams.parameters.proxyUrl.Add('reference', @{ 'secretName' = "APIM-Backend-$($Backend.title)-ProxyUrl" })
-            $BicepParams.parameters.proxyUrl.reference.Add('keyVault', @{ 'id' = '#{{apim-keyvault-id}}' })
-
-            $BicepParams.parameters.Add('proxyUserName', @{ })
-            $BicepParams.parameters.proxyUserName.Add('reference', @{ 'secretName' = "APIM-Backend-$($Backend.title)-ProxyUserName" })
-            $BicepParams.parameters.proxyUserName.reference.Add('keyVault', @{ 'id' = '#{{apim-keyvault-id}}' })
-
-            $BicepParams.parameters.Add('proxyPassword', @{ })
-            $BicepParams.parameters.proxyPassword.Add('reference', @{ 'secretName' = "APIM-Backend-$($Backend.title)-ProxyPassword" })
-            $BicepParams.parameters.proxyPassword.reference.Add('keyVault', @{ 'id' = '#{{apim-keyvault-id}}' })
+            # The proxy settings are secrets in the application Key Vault, as for the certificate type below. The id
+            # was the placeholder '#{{apim-keyvault-id}}', which nothing replaced, so ARM rejected the deployment.
+            # It is built from the config rather than looked up (Get-AzKeyVault), so the build needs no Azure login
+            # and runs offline and in tests; a wrong vault still fails at ARM validation, with the vault named.
+            $keyVaultId = Get-ApimBackendKeyVaultId -CdfConfig $CdfConfig -BackendTitle $Backend.title
+            foreach ($setting in 'ProxyUrl', 'ProxyUserName', 'ProxyPassword') {
+                $paramName = $setting.Substring(0, 1).ToLower() + $setting.Substring(1)
+                $BicepParams.parameters[$paramName] = @{
+                    reference = @{
+                        keyVault   = @{ id = $keyVaultId }
+                        secretName = "APIM-Backend-$($Backend.title)-$setting"
+                    }
+                }
+            }
         }
         elseif ('certificate' -eq $Backend.type) {
             $azCtx = Get-AzureContext -SubscriptionId $CdfConfig.Platform.Env.subscriptionId
@@ -151,4 +165,29 @@
         # Copy bicep template with type name
         Copy-Item -Force -Path "$SharedPath/resources/backend.$($Backend.type).bicep" -Destination "$BuildPath/backend.$($Backend.type).$($Backend.title).bicep" | Out-Null
     }
+}
+
+# Resource id of the application Key Vault that holds the backend secrets. The application resource group is
+# deployed in the platform subscription (Deploy-CdfTemplateApplication and the APIM deployments both use it), which
+# is also where the certificate branch looks the vault up. Throws, naming each missing value, rather than writing
+# an incomplete id.
+Function Get-ApimBackendKeyVaultId {
+    [CmdletBinding()]
+    [OutputType([string])]
+    Param(
+        [Parameter(Mandatory = $true)]
+        [hashtable] $CdfConfig,
+        [Parameter(Mandatory = $true)]
+        [string] $BackendTitle
+    )
+    $values = [ordered]@{
+        'Platform.Env.subscriptionId'                    = $CdfConfig.Platform.Env.subscriptionId
+        'Application.ResourceNames.appResourceGroupName' = $CdfConfig.Application.ResourceNames.appResourceGroupName
+        'Application.ResourceNames.keyVaultName'         = $CdfConfig.Application.ResourceNames.keyVaultName
+    }
+    $missing = @($values.Keys | Where-Object { [string]::IsNullOrWhiteSpace($values[$_]) })
+    if ($missing.Count -gt 0) {
+        throw "CDF: cannot build the Key Vault id for APIM backend '$BackendTitle': the config has no $($missing -join ', ')."
+    }
+    return '/subscriptions/{0}/resourceGroups/{1}/providers/Microsoft.KeyVault/vaults/{2}' -f @($values.Values)
 }
